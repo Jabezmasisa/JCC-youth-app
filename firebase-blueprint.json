@@ -1,0 +1,141 @@
+{
+  "entities": {
+    "YouthMember": {
+      "title": "YouthMember",
+      "description": "Registered member record for JCC Youth community with contact details and optional fellowship metadata.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who registered this youth record."
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Full name of the youth member (2 to 100 characters)."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Email address of the youth member (5 to 150 characters)."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Phone number of the youth member (7 to 25 characters)."
+        },
+        "ageGroup": {
+          "type": "string",
+          "description": "Optional age bracket or role label.",
+          "enum": ["18-22", "23-29", "30+", "Leader", ""]
+        },
+        "ministry": {
+          "type": "string",
+          "description": "Optional ministry interest area (0 to 60 characters)."
+        },
+        "status": {
+          "type": "string",
+          "description": "Membership status.",
+          "enum": ["active", "inactive"]
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional leader or member notes (0 to 500 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned creation timestamp; clients must write FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned last update timestamp; clients must write FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "fullName", "email", "phone", "status", "createdAt", "updatedAt"]
+    },
+    "Visitor": {
+      "title": "Visitor",
+      "description": "Visitor check-in record for JCC Youth gatherings with contact info and follow-up tracking.",
+      "type": "object",
+      "properties": {
+        "registeredByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who submitted this visitor registration."
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Full name of the visitor (2 to 100 characters)."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Email address of the visitor (5 to 150 characters)."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Phone number of the visitor (7 to 25 characters)."
+        },
+        "invitedBy": {
+          "type": "string",
+          "description": "Optional name of the member who invited the visitor (0 to 100 characters)."
+        },
+        "visitNote": {
+          "type": "string",
+          "description": "Optional welcome note, feedback, or prayer request (0 to 500 characters)."
+        },
+        "firstTime": {
+          "type": "boolean",
+          "description": "Whether this is the visitor's first time attending JCC Youth."
+        },
+        "followUpStatus": {
+          "type": "string",
+          "description": "Follow-up workflow status.",
+          "enum": ["new", "contacted", "connected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned creation timestamp; clients must write FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned last update timestamp; clients must write FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["registeredByUid", "fullName", "email", "phone", "firstTime", "followUpStatus", "createdAt", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized backend leader record granting read/manage access.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified email address of the administrator."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned creation timestamp; clients must write FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/youth_members/{memberId}": {
+      "schema": { "$ref": "#/entities/YouthMember" },
+      "description": "Registered JCC Youth member profiles isolated to record owner or verified admin."
+    },
+    "/visitors/{visitorId}": {
+      "schema": { "$ref": "#/entities/Visitor" },
+      "description": "Visitor check-in records isolated to submitter or verified admin."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Administrator registry managed exclusively by the bootstrapped verified admin."
+    }
+  }
+}

@@ -1,0 +1,193 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny all reads and writes
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Bootstrapped admin check using verified email only (safe in list rules, zero DB reads)
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'jabezpeter23@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    // Full admin check for single-document operations
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 5 &&
+        email.size() <= 150 &&
+        email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isValidPhone(phone) {
+      return phone is string &&
+        phone.size() >= 7 &&
+        phone.size() <= 25 &&
+        phone.matches('^[0-9+()\\-\\s]+$');
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Validation Blueprints ---
+
+    function isValidYouthMember(data) {
+      return data.userId is string &&
+        data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.fullName is string &&
+        data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        isValidEmail(data.email) &&
+        isValidPhone(data.phone) &&
+        (!('ageGroup' in data) || (data.ageGroup is string && data.ageGroup in ['18-22', '23-29', '30+', 'Leader', ''])) &&
+        isValidOptionalString(data, 'ministry', 60) &&
+        data.status is string && data.status in ['active', 'inactive'] &&
+        isValidOptionalString(data, 'notes', 500) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVisitor(data) {
+      return data.registeredByUid is string &&
+        data.registeredByUid.size() >= 1 && data.registeredByUid.size() <= 128 &&
+        data.fullName is string &&
+        data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        isValidEmail(data.email) &&
+        isValidPhone(data.phone) &&
+        isValidOptionalString(data, 'invitedBy', 100) &&
+        isValidOptionalString(data, 'visitNote', 500) &&
+        data.firstTime is bool &&
+        data.followUpStatus is string && data.followUpStatus in ['new', 'contacted', 'connected'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminUser(data) {
+      return isValidEmail(data.email) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // --- Collection: youth_members ---
+    match /youth_members/{memberId} {
+      // PII Isolation: Only owner or verified admin can read
+      allow get: if isSignedIn() &&
+        isValidId(memberId) &&
+        (existing().userId == request.auth.uid || isAdmin());
+
+      // Query Enforcer: Zero get()/exists() in list rules; owner must filter by userId, admin can list all
+      allow list: if isSignedIn() &&
+        (existing().userId == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isSignedIn() &&
+        isValidId(memberId) &&
+        incoming().keys().hasAll(['userId', 'fullName', 'email', 'phone', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'fullName', 'email', 'phone', 'ageGroup', 'ministry', 'status', 'notes', 'createdAt', 'updatedAt']) &&
+        isValidYouthMember(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'active';
+
+      allow update: if isSignedIn() &&
+        isValidId(memberId) &&
+        isValidYouthMember(incoming()) &&
+        incoming().keys().hasOnly(['userId', 'fullName', 'email', 'phone', 'ageGroup', 'ministry', 'status', 'notes', 'createdAt', 'updatedAt']) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'email', 'phone', 'ageGroup', 'ministry', 'status', 'notes', 'updatedAt'])) ||
+          (existing().userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'email', 'phone', 'ageGroup', 'ministry', 'notes', 'updatedAt']))
+        );
+
+      allow delete: if isSignedIn() &&
+        isValidId(memberId) &&
+        (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: visitors ---
+    match /visitors/{visitorId} {
+      // PII Isolation: Only submitter or verified admin can read
+      allow get: if isSignedIn() &&
+        isValidId(visitorId) &&
+        (existing().registeredByUid == request.auth.uid || isAdmin());
+
+      // Query Enforcer: Zero get()/exists() in list rules; submitter must filter by registeredByUid, admin can list all
+      allow list: if isSignedIn() &&
+        (existing().registeredByUid == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isSignedIn() &&
+        isValidId(visitorId) &&
+        incoming().keys().hasAll(['registeredByUid', 'fullName', 'email', 'phone', 'firstTime', 'followUpStatus', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['registeredByUid', 'fullName', 'email', 'phone', 'invitedBy', 'visitNote', 'firstTime', 'followUpStatus', 'createdAt', 'updatedAt']) &&
+        isValidVisitor(incoming()) &&
+        incoming().registeredByUid == request.auth.uid &&
+        incoming().followUpStatus == 'new';
+
+      allow update: if isSignedIn() &&
+        isValidId(visitorId) &&
+        isValidVisitor(incoming()) &&
+        incoming().keys().hasOnly(['registeredByUid', 'fullName', 'email', 'phone', 'invitedBy', 'visitNote', 'firstTime', 'followUpStatus', 'createdAt', 'updatedAt']) &&
+        incoming().registeredByUid == existing().registeredByUid &&
+        incoming().createdAt == existing().createdAt && (
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'email', 'phone', 'invitedBy', 'visitNote', 'firstTime', 'followUpStatus', 'updatedAt'])) ||
+          (existing().registeredByUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'email', 'phone', 'invitedBy', 'visitNote', 'firstTime', 'updatedAt']))
+        );
+
+      allow delete: if isSignedIn() &&
+        isValidId(visitorId) &&
+        (existing().registeredByUid == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: admins ---
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() &&
+        isValidId(adminUid) &&
+        (request.auth.uid == adminUid || isBootstrappedAdmin());
+
+      allow list: if isBootstrappedAdmin();
+
+      allow create: if isBootstrappedAdmin() &&
+        isValidId(adminUid) &&
+        incoming().keys().hasAll(['email', 'createdAt']) &&
+        incoming().keys().hasOnly(['email', 'createdAt']) &&
+        isValidAdminUser(incoming());
+
+      allow update: if false;
+
+      allow delete: if isBootstrappedAdmin() && isValidId(adminUid);
+    }
+  }
+}

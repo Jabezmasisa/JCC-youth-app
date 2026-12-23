@@ -1,0 +1,6 @@
+{
+  "name": "JCC Youth",
+  "description": "Internal community app for JCC Youth featuring member registration, visitor check-in, and cloud directory management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
